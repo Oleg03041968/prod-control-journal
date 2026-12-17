@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+
+# PyInstaller / сборка
+build/
+dist/
+*.spec
+
+# Рабочие и временные файлы
+preview/
+*.db
+*.sqlite
+*.log
+*.tmp
+
+# Дубли нормативных PDF в примерах (исходники лежат в src/prodkontrol/resources/legal)
+samples/*.pdf
+
+# Служебные файлы ОС
+Thumbs.db
+.DS_Store
+desktop.ini
