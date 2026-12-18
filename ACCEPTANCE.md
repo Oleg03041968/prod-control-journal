@@ -143,6 +143,6 @@ Prodkontrol.exe --selftest
 - Проверка без авторизации: выполнена после публикации (HTTP 200 для репозитория,
   README.md, ACCEPTANCE.md, ПАСПОРТ_ПРОЕКТА.md, API и страницы релиза).
 - Клонирование публичного репозитория по HTTPS и запуск тестов из клона:
-  `44 passed in 28.64s`.
+  `47 passed in 25.63s`.
 - Готовая сборка: раздел Releases репозитория
-  (`Prodkontrol-1.0.0-windows-x64.zip`, 66 МБ).
+  (`Prodkontrol-1.1.0-windows-x64.zip`, 66,2 МБ).
