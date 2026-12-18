@@ -51,3 +51,25 @@ def test_date_helpers():
 
 def test_default_autostart_enabled():
     assert Settings().autostart is True
+
+
+def test_journal_print_start_settings_roundtrip():
+    s = Settings(
+        journal_print_mode="date",
+        journal_print_start_date="2026-10-01",
+        journal_print_start_page=12,
+    )
+    restored = Settings.from_dict(s.to_dict())
+    assert restored.journal_print_mode == "date"
+    assert restored.journal_print_start_date == "2026-10-01"
+    assert restored.journal_print_start_page == 12
+    bad = Settings.from_dict(
+        {
+            "journal_print_mode": "unknown",
+            "journal_print_start_date": "not-a-date",
+            "journal_print_start_page": 0,
+        }
+    )
+    assert bad.journal_print_mode == "all"
+    assert bad.journal_print_start_date == ""
+    assert bad.journal_print_start_page == 1

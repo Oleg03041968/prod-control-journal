@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSpinBox,
     QTabWidget,
@@ -36,6 +37,7 @@ from ..models import (
     WEEKDAY_NAMES,
     CampShift,
     Settings,
+    parse_iso_date,
 )
 from ..printing import default_printer, list_printers, open_printer_preferences
 
@@ -342,16 +344,59 @@ class SettingsDialog(QDialog):
         f.addRow(self.autostart)
         layout.addWidget(g2)
 
+        g3 = QGroupBox("Начало печати журнала")
+        v3 = QVBoxLayout(g3)
+        self.print_all_radio = QRadioButton("Весь журнал (с первой страницы)")
+        self.print_date_radio = QRadioButton("С даты:")
+        date_row = QHBoxLayout()
+        date_row.addWidget(self.print_date_radio)
+        self.print_start_date = QDateEdit()
+        self.print_start_date.setCalendarPopup(True)
+        self.print_start_date.setDisplayFormat("dd.MM.yyyy")
+        start_date = parse_iso_date(s.journal_print_start_date) or date.today()
+        self.print_start_date.setDate(
+            QDate(start_date.year, start_date.month, start_date.day)
+        )
+        date_row.addWidget(self.print_start_date)
+        date_row.addStretch(1)
+        v3.addWidget(self.print_all_radio)
+        v3.addLayout(date_row)
+
+        page_row = QHBoxLayout()
+        self.print_page_radio = QRadioButton("Со страницы №:")
+        self.print_start_page = QSpinBox()
+        self.print_start_page.setRange(1, 9999)
+        self.print_start_page.setValue(max(1, int(s.journal_print_start_page)))
+        page_row.addWidget(self.print_page_radio)
+        page_row.addWidget(self.print_start_page)
+        page_row.addStretch(1)
+        v3.addLayout(page_row)
+        if s.journal_print_mode == "date":
+            self.print_date_radio.setChecked(True)
+        elif s.journal_print_mode == "page":
+            self.print_page_radio.setChecked(True)
+        else:
+            self.print_all_radio.setChecked(True)
+        self.print_date_radio.toggled.connect(self._update_print_start_enabled)
+        self.print_page_radio.toggled.connect(self._update_print_start_enabled)
+        self._update_print_start_enabled()
+        layout.addWidget(g3)
+
         hint = QLabel(
             "Журнал формируется в одном файле на год и перезаписывается без создания копий. "
-            "Печать выполняется через Microsoft Excel/Word; диапазон листов задаётся в окне печати. "
-            "Выбранный формат бумаги применяется к листам журнала (альбомная ориентация) и титульному листу."
+            "Начало печати журнала задаётся выше (с даты или с листа); при необходимости диапазон "
+            "можно изменить в окне печати. Предварительный просмотр показывает все страницы журнала "
+            "в том виде, как они будут выведены на печать."
         )
         hint.setObjectName("hint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         layout.addStretch(1)
         return w
+
+    def _update_print_start_enabled(self) -> None:
+        self.print_start_date.setEnabled(self.print_date_radio.isChecked())
+        self.print_start_page.setEnabled(self.print_page_radio.isChecked())
 
     def _browse_folder(self) -> None:
         start = self.save_folder.text().strip() or str(Path.home())
@@ -453,6 +498,14 @@ class SettingsDialog(QDialog):
         s.save_folder = self.save_folder.text().strip()
         s.printer_name = self.printer.currentText().strip()
         s.paper_size = self.paper_size.currentText()
+        if self.print_date_radio.isChecked():
+            s.journal_print_mode = "date"
+        elif self.print_page_radio.isChecked():
+            s.journal_print_mode = "page"
+        else:
+            s.journal_print_mode = "all"
+        s.journal_print_start_date = self.print_start_date.date().toString("yyyy-MM-dd")
+        s.journal_print_start_page = int(self.print_start_page.value())
         s.autostart = self.autostart.isChecked()
         s.monitor_enabled = self.monitor_enabled.isChecked()
         s.monitor_interval_hours = int(self.monitor_interval.value())

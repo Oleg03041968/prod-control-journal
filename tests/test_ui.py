@@ -88,6 +88,17 @@ def test_settings_dialog_collect(tmp_path, settings, qapp):
     assert collected.camp.meals is False
     assert collected.camp.daytime_sleep is False
     assert len(collected.camp.shifts) == 2
+    # Настройка начала печати журнала
+    assert collected.journal_print_mode == "all"
+    dialog.print_date_radio.setChecked(True)
+    collected_date = dialog._collect()
+    assert collected_date.journal_print_mode == "date"
+    assert collected_date.journal_print_start_date
+    dialog.print_page_radio.setChecked(True)
+    dialog.print_start_page.setValue(15)
+    collected_page = dialog._collect()
+    assert collected_page.journal_print_mode == "page"
+    assert collected_page.journal_print_start_page == 15
 
 
 def test_main_window_refresh(tmp_path, settings, qapp):

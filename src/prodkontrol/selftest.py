@@ -43,12 +43,27 @@ def run_selftest() -> int:
                 result["journal"] = {"path": str(journal), "rows": count}
                 result["program"] = {"path": str(program)}
                 try:
-                    from .printing import excel_page_count, word_page_count
+                    from .printing import excel_page_count, export_journal_pdf, word_page_count
 
                     result["excel_pages"] = excel_page_count(journal)
                     result["word_pages"] = word_page_count(program)
+                    preview_pdf = export_journal_pdf(journal, Path(td) / "preview.pdf")
+                    try:
+                        from pypdf import PdfReader
+
+                        result["preview_pdf_pages"] = len(PdfReader(str(preview_pdf)).pages)
+                    except Exception:
+                        result["preview_pdf_pages"] = None
+                    result["preview_pdf_exists"] = preview_pdf.exists()
                 except Exception as exc:  # noqa: BLE001
                     result["errors"].append(f"Office: {exc}")
+                try:
+                    from PySide6.QtPdf import QPdfDocument  # noqa: F401
+                    from PySide6.QtPdfWidgets import QPdfView  # noqa: F401
+
+                    result["qtpdf"] = True
+                except Exception as exc:  # noqa: BLE001
+                    result["errors"].append(f"QtPdf: {exc}")
                 try:
                     from .flash import list_removable_drives
 

@@ -20,17 +20,19 @@ from PySide6.QtWidgets import (
 )
 
 from ..journal import journal_path
-from ..models import Settings
+from ..models import Settings, parse_iso_date
 from ..printing import (
     PrintError,
     default_printer,
     excel_page_count,
+    journal_start_page_for_date,
     list_printers,
     print_excel,
     print_word,
     word_page_count,
 )
 from ..service import AppService
+from .preview_dialog import JournalPreviewDialog
 
 
 class PrintDialog(QDialog):
@@ -48,7 +50,9 @@ class PrintDialog(QDialog):
         self.doc_combo = QComboBox()
         self.doc_combo.addItem("Журнал производственного контроля (текущий год)", "journal")
         self.doc_combo.addItem("Программа производственного контроля", "program")
-        self.doc_combo.currentIndexChanged.connect(self._on_doc_changed)
+        self.doc_combo.currentIndexChanged.connect(
+            lambda *_: self._on_doc_changed(reset_range=True)
+        )
         form.addRow("Документ:", self.doc_combo)
 
         self.file_label = QLabel()
@@ -64,7 +68,9 @@ class PrintDialog(QDialog):
         self.printer.addItems(printers)
         if current:
             self.printer.setCurrentText(current)
-        self.printer.currentIndexChanged.connect(self._on_doc_changed)
+        self.printer.currentIndexChanged.connect(
+            lambda *_: self._on_doc_changed(reset_range=True)
+        )
         form.addRow("Принтер:", self.printer)
 
         self.pages_label = QLabel()
@@ -92,6 +98,11 @@ class PrintDialog(QDialog):
         v.addLayout(row)
         layout.addWidget(g)
 
+        self.range_info_label = QLabel()
+        self.range_info_label.setObjectName("hint")
+        self.range_info_label.setWordWrap(True)
+        layout.addWidget(self.range_info_label)
+
         note = QLabel(
             "Крайняя правая колонка «Отметка об исполнении» в журнале остаётся пустой — "
             "она заполняется ответственным лицом вручную после распечатки."
@@ -116,7 +127,7 @@ class PrintDialog(QDialog):
 
         self._range_changed()
         self.range_radio.toggled.connect(self._range_changed)
-        self._on_doc_changed()
+        self._on_doc_changed(reset_range=True)
 
     def _range_changed(self) -> None:
         enabled = self.range_radio.isChecked()
@@ -130,10 +141,12 @@ class PrintDialog(QDialog):
 
         return program_path(self.settings)
 
-    def _on_doc_changed(self) -> None:
+    def _on_doc_changed(self, reset_range: bool = True) -> None:
         path = self._current_path()
         self.file_label.setText(str(path))
         self.pages_label.setText("определяется…")
+        self.total_pages = None
+        self.range_info_label.setText("")
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             if path.exists():
@@ -147,14 +160,68 @@ class PrintDialog(QDialog):
                 self.to_spin.setMaximum(max(1, self.total_pages))
                 self.from_spin.setMaximum(max(1, self.total_pages))
                 self.to_spin.setValue(max(1, self.total_pages))
+                self.from_spin.setValue(1)
             else:
-                self.total_pages = None
                 self.pages_label.setText("файл ещё не сформирован")
-        except PrintError as exc:
-            self.total_pages = None
+        except PrintError:
             self.pages_label.setText("не удалось определить (проверьте Microsoft Office)")
         finally:
             QApplication.restoreOverrideCursor()
+
+        if reset_range:
+            if self.doc_combo.currentData() == "journal" and self.total_pages is not None:
+                self._apply_journal_print_settings()
+            else:
+                self.all_radio.setChecked(True)
+                self.range_info_label.setText("")
+
+    def _apply_journal_print_settings(self) -> None:
+        """Применяет настройку начала печати журнала: весь журнал, с даты или с листа."""
+        if self.total_pages is None:
+            return
+        total = int(self.total_pages)
+        path = self._current_path()
+        printer = self.printer.currentText().strip()
+        s = self.settings
+        mode = s.journal_print_mode
+        if mode == "page":
+            page = min(max(1, int(s.journal_print_start_page)), total)
+            self.range_radio.setChecked(True)
+            self.from_spin.setValue(page)
+            self.to_spin.setValue(total)
+            self.range_info_label.setText(
+                f"По настройкам: печать журнала с листа {page} по лист {total}."
+            )
+        elif mode == "date":
+            start = parse_iso_date(s.journal_print_start_date)
+            if start is None:
+                self.all_radio.setChecked(True)
+                self.range_info_label.setText(
+                    "Дата начала печати не задана — печать с начала журнала."
+                )
+                return
+            try:
+                page = journal_start_page_for_date(path, start, printer_name=printer)
+            except PrintError:
+                page = None
+            if page is None:
+                self.all_radio.setChecked(True)
+                self.range_info_label.setText(
+                    f"С даты {start.strftime('%d.%m.%Y')} строк в журнале нет — "
+                    "печать с начала журнала."
+                )
+            else:
+                page = min(max(1, int(page)), total)
+                self.range_radio.setChecked(True)
+                self.from_spin.setValue(page)
+                self.to_spin.setValue(total)
+                self.range_info_label.setText(
+                    f"По настройкам: печать с {start.strftime('%d.%m.%Y')} — "
+                    f"с листа {page} по лист {total}."
+                )
+        else:
+            self.all_radio.setChecked(True)
+            self.range_info_label.setText("По настройкам: печать всего журнала.")
 
     def _validate(self) -> tuple[Path, int | None, int | None] | None:
         path = self._current_path()
@@ -220,4 +287,35 @@ class PrintDialog(QDialog):
         self._run(preview=False)
 
     def _preview(self) -> None:
+        if self.doc_combo.currentData() == "journal":
+            path = self._current_path()
+            if not path.exists():
+                QMessageBox.warning(
+                    self,
+                    "Предварительный просмотр",
+                    "Документ ещё не сформирован. Сформируйте его в главном окне.",
+                )
+                return
+            printer = self.printer.currentText().strip()
+            initial_page = int(self.from_spin.value()) if self.range_radio.isChecked() else 1
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                dialog = JournalPreviewDialog(
+                    path,
+                    printer_name=printer,
+                    initial_page=initial_page,
+                    parent=self,
+                )
+            except PrintError as exc:
+                QMessageBox.warning(self, "Предварительный просмотр", str(exc))
+                return
+            except Exception as exc:  # noqa: BLE001
+                QMessageBox.warning(
+                    self, "Предварительный просмотр", f"Ошибка предварительного просмотра: {exc}"
+                )
+                return
+            finally:
+                QApplication.restoreOverrideCursor()
+            dialog.exec()
+            return
         self._run(preview=True)

@@ -196,6 +196,10 @@ class Settings:
     save_folder: str = field(default_factory=default_save_folder)
     printer_name: str = ""
     paper_size: str = "A4"
+    # Начало печати журнала: all — весь журнал, date — с даты, page — с листа
+    journal_print_mode: str = "all"
+    journal_print_start_date: str = ""
+    journal_print_start_page: int = 1
     buildings_count: int = 1
     floors_count: int = 1
     territory_area_m2: float = 0.0
@@ -245,6 +249,14 @@ class Settings:
             obj.monitor_interval_hours = max(1, int(obj.monitor_interval_hours))
         except (TypeError, ValueError):
             obj.monitor_interval_hours = 24
+        if obj.journal_print_mode not in ("all", "date", "page"):
+            obj.journal_print_mode = "all"
+        try:
+            obj.journal_print_start_page = max(1, int(obj.journal_print_start_page))
+        except (TypeError, ValueError):
+            obj.journal_print_start_page = 1
+        if obj.journal_print_start_date and parse_iso_date(obj.journal_print_start_date) is None:
+            obj.journal_print_start_date = ""
         return obj
 
     def validation_errors(self) -> list[str]:

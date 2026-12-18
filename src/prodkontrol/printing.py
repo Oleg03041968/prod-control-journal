@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import ctypes
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -293,6 +295,152 @@ def print_excel(
             except Exception:
                 pass
         pythoncom.CoUninitialize()
+
+
+def export_journal_pdf(
+    path: Path | str,
+    pdf_path: Path | str,
+    printer_name: str = "",
+    worksheet_name: str = "Журнал",
+) -> Path:
+    """Экспортирует лист журнала в PDF с теми же параметрами, что и при печати."""
+    if win32com is None or pythoncom is None:
+        raise PrintError("Для предварительного просмотра требуется установленный Microsoft Excel.")
+    target = Path(pdf_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if target.exists():
+            target.unlink()
+    except OSError:
+        pass
+    pythoncom.CoInitialize()
+    app = None
+    wb = None
+    try:
+        app = win32com.client.DispatchEx("Excel.Application")
+        app.Visible = False
+        app.DisplayAlerts = False
+        _set_office_printer(app, printer_name)
+        wb = app.Workbooks.Open(str(Path(path).resolve()), ReadOnly=True)
+        ws = wb.Worksheets(worksheet_name)
+        _prepare_journal_worksheet(ws, printer_name)
+        ws.ExportAsFixedFormat(0, str(target.resolve()))
+        if not target.exists():
+            raise PrintError("Excel не сформировал PDF для предварительного просмотра.")
+        return target
+    except PrintError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise PrintError(
+            "Не удалось сформировать страницы журнала для предварительного просмотра. "
+            f"Техническая причина: {exc}"
+        ) from exc
+    finally:
+        if wb is not None:
+            try:
+                wb.Close(SaveChanges=False)
+            except Exception:
+                pass
+        if app is not None:
+            try:
+                app.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
+
+
+def find_journal_row_for_date(path: Path | str, start_date: date) -> int | None:
+    """Находит первую строку листа «Журнал» с плановой датой не ранее start_date."""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(str(path), read_only=True, data_only=True)
+    try:
+        if "Журнал" not in wb.sheetnames:
+            return None
+        ws = wb["Журнал"]
+        # В read_only-режиме обходим строки потоково (обращение к ws.cell по одной
+        # строке слишком медленное на больших журналах).
+        for row_idx, row_values in enumerate(
+            ws.iter_rows(min_row=3, min_col=1, max_col=1, values_only=True), start=3
+        ):
+            value = row_values[0] if row_values else None
+            if value is None:
+                continue
+            dates = re.findall(r"\d{2}\.\d{2}\.\d{4}", str(value))
+            if not dates:
+                continue
+            try:
+                planned = datetime.strptime(dates[-1], "%d.%m.%Y").date()
+            except ValueError:
+                continue
+            if planned >= start_date:
+                return row_idx
+        return None
+    finally:
+        wb.close()
+
+
+def journal_page_for_row(
+    path: Path | str,
+    row_number: int,
+    printer_name: str = "",
+    worksheet_name: str = "Журнал",
+) -> int:
+    """Определяет номер печатной страницы, на которой начинается строка Excel."""
+    if win32com is None or pythoncom is None:
+        raise PrintError("Для определения страницы требуется установленный Microsoft Excel.")
+    pythoncom.CoInitialize()
+    app = None
+    wb = None
+    try:
+        app = win32com.client.DispatchEx("Excel.Application")
+        app.Visible = False
+        app.DisplayAlerts = False
+        _set_office_printer(app, printer_name)
+        wb = app.Workbooks.Open(str(Path(path).resolve()), ReadOnly=True)
+        ws = wb.Worksheets(worksheet_name)
+        _prepare_journal_worksheet(ws, printer_name)
+        _ = ws.PageSetup.Pages.Count  # принудительно рассчитываем разбиение на страницы
+        breaks = ws.HPageBreaks
+        page = 1
+        for i in range(1, int(breaks.Count) + 1):
+            break_row = int(breaks.Item(i).Location.Row)
+            if break_row <= row_number:
+                page += 1
+            else:
+                break
+        return page
+    except PrintError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise PrintError(
+            "Не удалось определить номер страницы журнала. "
+            f"Техническая причина: {exc}"
+        ) from exc
+    finally:
+        if wb is not None:
+            try:
+                wb.Close(SaveChanges=False)
+            except Exception:
+                pass
+        if app is not None:
+            try:
+                app.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
+
+
+def journal_start_page_for_date(
+    path: Path | str,
+    start_date: date,
+    printer_name: str = "",
+) -> int | None:
+    """Возвращает номер страницы, с которой начинаются строки с даты start_date."""
+    row = find_journal_row_for_date(path, start_date)
+    if row is None:
+        return None
+    return journal_page_for_row(path, row, printer_name=printer_name)
 
 
 def word_page_count(path: Path | str) -> int:
