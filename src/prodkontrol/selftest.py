@@ -48,12 +48,24 @@ def run_selftest() -> int:
                     result["excel_pages"] = excel_page_count(journal)
                     result["word_pages"] = word_page_count(program)
                     preview_pdf = export_journal_pdf(journal, Path(td) / "preview.pdf")
+                    combined_pdf = export_journal_pdf(
+                        journal,
+                        Path(td) / "preview_combined.pdf",
+                        include_title=True,
+                        include_acts=True,
+                        page_from=1,
+                        page_to=10,
+                    )
                     try:
                         from pypdf import PdfReader
 
                         result["preview_pdf_pages"] = len(PdfReader(str(preview_pdf)).pages)
+                        result["preview_combined_pages"] = len(
+                            PdfReader(str(combined_pdf)).pages
+                        )
                     except Exception:
                         result["preview_pdf_pages"] = None
+                        result["preview_combined_pages"] = None
                     result["preview_pdf_exists"] = preview_pdf.exists()
                 except Exception as exc:  # noqa: BLE001
                     result["errors"].append(f"Office: {exc}")

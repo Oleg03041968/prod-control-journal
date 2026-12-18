@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from prodkontrol.printing import find_journal_row_for_date
+from prodkontrol.printing import JournalPageCounts, find_journal_row_for_date
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +30,10 @@ def test_print_dialog_applies_start_page_and_date(monkeypatch, tmp_path, setting
 
     sample = Path(__file__).resolve().parents[1] / "samples" / "Журнал производственного контроля_2026.xlsx"
     monkeypatch.setattr("prodkontrol.ui.print_dialog.journal_path", lambda s, y: sample)
-    monkeypatch.setattr("prodkontrol.ui.print_dialog.excel_page_count", lambda *a, **k: 65)
+    monkeypatch.setattr(
+        "prodkontrol.ui.print_dialog.excel_journal_page_counts",
+        lambda *a, **k: JournalPageCounts(title=1, acts=1, journal=65),
+    )
     monkeypatch.setattr(
         "prodkontrol.ui.print_dialog.journal_start_page_for_date", lambda *a, **k: 17
     )
@@ -45,6 +48,9 @@ def test_print_dialog_applies_start_page_and_date(monkeypatch, tmp_path, setting
         assert dialog.range_radio.isChecked()
         assert dialog.from_spin.value() == 12
         assert dialog.to_spin.value() == 65
+        assert "титульный лист — 1" in dialog.composition_info_label.text()
+        assert "нормативная база — 1" in dialog.composition_info_label.text()
+        assert "К печати всего: 56 л." in dialog.composition_info_label.text()
         dialog.close()
 
         settings.journal_print_mode = "date"
@@ -59,6 +65,14 @@ def test_print_dialog_applies_start_page_and_date(monkeypatch, tmp_path, setting
         settings.journal_print_mode = "all"
         dialog = PrintDialog(service)
         assert dialog.all_radio.isChecked()
+        assert dialog.composition_info_label.text().startswith("К печати всего: 67 л.")
+        # Без титульного листа и нормативной базы — только выбранный диапазон журнала
+        dialog.range_radio.setChecked(True)
+        dialog.from_spin.setValue(10)
+        dialog.to_spin.setValue(20)
+        dialog.include_title_cb.setChecked(False)
+        dialog.include_acts_cb.setChecked(False)
+        assert "только листы журнала с 10 по 20" in dialog.composition_info_label.text()
         dialog.close()
     finally:
         service.db.close()

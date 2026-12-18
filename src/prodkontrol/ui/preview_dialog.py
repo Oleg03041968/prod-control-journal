@@ -29,6 +29,11 @@ class JournalPreviewDialog(QDialog):
         printer_name: str = "",
         initial_page: int = 1,
         parent=None,
+        *,
+        include_title: bool = False,
+        include_acts: bool = False,
+        page_from: int | None = None,
+        page_to: int | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Предварительный просмотр журнала")
@@ -41,7 +46,15 @@ class JournalPreviewDialog(QDialog):
 
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            export_journal_pdf(journal_path, self._pdf_path, printer_name)
+            export_journal_pdf(
+                journal_path,
+                self._pdf_path,
+                printer_name,
+                include_title=include_title,
+                include_acts=include_acts,
+                page_from=page_from,
+                page_to=page_to,
+            )
         except Exception:
             shutil.rmtree(self._tmpdir, ignore_errors=True)
             raise
@@ -123,7 +136,7 @@ class JournalPreviewDialog(QDialog):
             self.page_spin.blockSignals(False)
             self.page_count_label.setText(f"из {pages}")
             self.info_label.setText(
-                f"Показаны все страницы журнала: с 1 по {pages}. "
+                f"Показаны страницы к печати: с 1 по {pages}. "
                 "Вид страниц соответствует печатной форме."
             )
             QTimer.singleShot(80, lambda: self._jump(self._initial_page - 1))

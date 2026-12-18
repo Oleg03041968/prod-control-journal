@@ -200,6 +200,8 @@ class Settings:
     journal_print_mode: str = "all"
     journal_print_start_date: str = ""
     journal_print_start_page: int = 1
+    journal_print_include_title: bool = True
+    journal_print_include_acts: bool = True
     buildings_count: int = 1
     floors_count: int = 1
     territory_area_m2: float = 0.0
@@ -257,6 +259,8 @@ class Settings:
             obj.journal_print_start_page = 1
         if obj.journal_print_start_date and parse_iso_date(obj.journal_print_start_date) is None:
             obj.journal_print_start_date = ""
+        obj.journal_print_include_title = bool(obj.journal_print_include_title)
+        obj.journal_print_include_acts = bool(obj.journal_print_include_acts)
         return obj
 
     def validation_errors(self) -> list[str]:

@@ -58,11 +58,15 @@ def test_journal_print_start_settings_roundtrip():
         journal_print_mode="date",
         journal_print_start_date="2026-10-01",
         journal_print_start_page=12,
+        journal_print_include_title=False,
+        journal_print_include_acts=False,
     )
     restored = Settings.from_dict(s.to_dict())
     assert restored.journal_print_mode == "date"
     assert restored.journal_print_start_date == "2026-10-01"
     assert restored.journal_print_start_page == 12
+    assert restored.journal_print_include_title is False
+    assert restored.journal_print_include_acts is False
     bad = Settings.from_dict(
         {
             "journal_print_mode": "unknown",

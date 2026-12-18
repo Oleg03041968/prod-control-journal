@@ -96,9 +96,13 @@ def test_settings_dialog_collect(tmp_path, settings, qapp):
     assert collected_date.journal_print_start_date
     dialog.print_page_radio.setChecked(True)
     dialog.print_start_page.setValue(15)
+    dialog.include_title_cb.setChecked(False)
+    dialog.include_acts_cb.setChecked(False)
     collected_page = dialog._collect()
     assert collected_page.journal_print_mode == "page"
     assert collected_page.journal_print_start_page == 15
+    assert collected_page.journal_print_include_title is False
+    assert collected_page.journal_print_include_acts is False
 
 
 def test_main_window_refresh(tmp_path, settings, qapp):

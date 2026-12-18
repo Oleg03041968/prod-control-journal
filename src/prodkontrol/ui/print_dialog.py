@@ -6,6 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -22,9 +23,10 @@ from PySide6.QtWidgets import (
 from ..journal import journal_path
 from ..models import Settings, parse_iso_date
 from ..printing import (
+    JournalPageCounts,
     PrintError,
     default_printer,
-    excel_page_count,
+    excel_journal_page_counts,
     journal_start_page_for_date,
     list_printers,
     print_excel,
@@ -41,8 +43,9 @@ class PrintDialog(QDialog):
         self.service = service
         self.settings: Settings = service.settings
         self.setWindowTitle("Печать документов")
-        self.resize(560, 420)
+        self.resize(620, 540)
         self.total_pages: int | None = None
+        self.counts: JournalPageCounts | None = None
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
@@ -74,12 +77,29 @@ class PrintDialog(QDialog):
         form.addRow("Принтер:", self.printer)
 
         self.pages_label = QLabel()
-        form.addRow("Всего листов:", self.pages_label)
+        self.pages_caption = QLabel("Листов журнала:")
+        form.addRow(self.pages_caption, self.pages_label)
         layout.addLayout(form)
 
-        g = QGroupBox("Диапазон печати")
+        self.composition_group = QGroupBox("Состав печати журнала")
+        v_comp = QVBoxLayout(self.composition_group)
+        self.include_title_cb = QCheckBox("С титульным листом")
+        self.include_title_cb.setChecked(bool(self.settings.journal_print_include_title))
+        self.include_acts_cb = QCheckBox(
+            "С нормативной базой (лист «Нормативные акты»)"
+        )
+        self.include_acts_cb.setChecked(bool(self.settings.journal_print_include_acts))
+        v_comp.addWidget(self.include_title_cb)
+        v_comp.addWidget(self.include_acts_cb)
+        self.composition_info_label = QLabel()
+        self.composition_info_label.setObjectName("hint")
+        self.composition_info_label.setWordWrap(True)
+        v_comp.addWidget(self.composition_info_label)
+        layout.addWidget(self.composition_group)
+
+        g = QGroupBox("Диапазон печати журнала")
         v = QVBoxLayout(g)
-        self.all_radio = QRadioButton("Все листы")
+        self.all_radio = QRadioButton("Все листы журнала")
         self.range_radio = QRadioButton("С листа")
         self.all_radio.setChecked(True)
         row = QHBoxLayout()
@@ -102,6 +122,12 @@ class PrintDialog(QDialog):
         self.range_info_label.setObjectName("hint")
         self.range_info_label.setWordWrap(True)
         layout.addWidget(self.range_info_label)
+
+        self.include_title_cb.toggled.connect(self._update_composition_info)
+        self.include_acts_cb.toggled.connect(self._update_composition_info)
+        self.from_spin.valueChanged.connect(self._update_composition_info)
+        self.to_spin.valueChanged.connect(self._update_composition_info)
+        self.range_radio.toggled.connect(self._update_composition_info)
 
         note = QLabel(
             "Крайняя правая колонка «Отметка об исполнении» в журнале остаётся пустой — "
@@ -133,6 +159,45 @@ class PrintDialog(QDialog):
         enabled = self.range_radio.isChecked()
         self.from_spin.setEnabled(enabled)
         self.to_spin.setEnabled(enabled)
+        if hasattr(self, "composition_info_label"):
+            self._update_composition_info()
+
+    def _update_composition_info(self) -> None:
+        if self.doc_combo.currentData() != "journal" or self.counts is None:
+            self.composition_info_label.setText("")
+            return
+        counts = self.counts
+        if self.range_radio.isChecked():
+            start = int(self.from_spin.value())
+            end = int(self.to_spin.value())
+            journal_pages = max(0, end - start + 1)
+        else:
+            start, end = 1, counts.journal
+            journal_pages = counts.journal
+        title_pages = counts.title if self.include_title_cb.isChecked() else 0
+        acts_pages = counts.acts if self.include_acts_cb.isChecked() else 0
+        include_any = bool(title_pages or acts_pages)
+        if not include_any:
+            if self.range_radio.isChecked():
+                text = (
+                    "Без титульного листа и нормативной базы: печатаются только листы "
+                    f"журнала с {start} по {end} ({journal_pages} л.)."
+                )
+            else:
+                text = (
+                    "Без титульного листа и нормативной базы: печатается только журнал "
+                    f"({journal_pages} л.)."
+                )
+        else:
+            parts = []
+            parts.append(f"титульный лист — {title_pages}" if title_pages else "титульный лист — нет")
+            parts.append(f"нормативная база — {acts_pages}" if acts_pages else "нормативная база — нет")
+            parts.append(f"журнал — {journal_pages}")
+            text = (
+                f"К печати всего: {title_pages + acts_pages + journal_pages} л. "
+                f"({'; '.join(parts)})."
+            )
+        self.composition_info_label.setText(text)
 
     def _current_path(self) -> Path:
         if self.doc_combo.currentData() == "journal":
@@ -143,17 +208,22 @@ class PrintDialog(QDialog):
 
     def _on_doc_changed(self, reset_range: bool = True) -> None:
         path = self._current_path()
+        is_journal = self.doc_combo.currentData() == "journal"
         self.file_label.setText(str(path))
         self.pages_label.setText("определяется…")
         self.total_pages = None
+        self.counts = None
         self.range_info_label.setText("")
+        self.composition_group.setVisible(is_journal)
+        self.pages_caption.setText("Листов журнала:" if is_journal else "Всего листов:")
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             if path.exists():
-                if self.doc_combo.currentData() == "journal":
-                    self.total_pages = excel_page_count(
+                if is_journal:
+                    self.counts = excel_journal_page_counts(
                         path, printer_name=self.printer.currentText().strip()
                     )
+                    self.total_pages = self.counts.journal
                 else:
                     self.total_pages = word_page_count(path)
                 self.pages_label.setText(str(self.total_pages))
@@ -169,11 +239,12 @@ class PrintDialog(QDialog):
             QApplication.restoreOverrideCursor()
 
         if reset_range:
-            if self.doc_combo.currentData() == "journal" and self.total_pages is not None:
+            if is_journal and self.total_pages is not None:
                 self._apply_journal_print_settings()
             else:
                 self.all_radio.setChecked(True)
                 self.range_info_label.setText("")
+        self._update_composition_info()
 
     def _apply_journal_print_settings(self) -> None:
         """Применяет настройку начала печати журнала: весь журнал, с даты или с листа."""
@@ -263,6 +334,8 @@ class PrintDialog(QDialog):
                     page_from,
                     page_to,
                     preview=preview,
+                    include_title=self.include_title_cb.isChecked(),
+                    include_acts=self.include_acts_cb.isChecked(),
                 )
             else:
                 print_word(
@@ -297,14 +370,31 @@ class PrintDialog(QDialog):
                 )
                 return
             printer = self.printer.currentText().strip()
-            initial_page = int(self.from_spin.value()) if self.range_radio.isChecked() else 1
+            page_from = page_to = None
+            if self.range_radio.isChecked():
+                page_from = int(self.from_spin.value())
+                page_to = int(self.to_spin.value())
+                if page_from > page_to:
+                    QMessageBox.warning(self, "Печать", "Начальный лист больше конечного.")
+                    return
+                if self.total_pages is not None and page_to > self.total_pages:
+                    QMessageBox.warning(
+                        self,
+                        "Печать",
+                        f"В журнале всего {self.total_pages} лист(ов). Укажите корректный диапазон.",
+                    )
+                    return
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
                 dialog = JournalPreviewDialog(
                     path,
                     printer_name=printer,
-                    initial_page=initial_page,
+                    initial_page=1,
                     parent=self,
+                    include_title=self.include_title_cb.isChecked(),
+                    include_acts=self.include_acts_cb.isChecked(),
+                    page_from=page_from,
+                    page_to=page_to,
                 )
             except PrintError as exc:
                 QMessageBox.warning(self, "Предварительный просмотр", str(exc))

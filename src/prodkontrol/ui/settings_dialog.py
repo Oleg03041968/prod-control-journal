@@ -344,8 +344,16 @@ class SettingsDialog(QDialog):
         f.addRow(self.autostart)
         layout.addWidget(g2)
 
-        g3 = QGroupBox("Начало печати журнала")
+        g3 = QGroupBox("Печать журнала")
         v3 = QVBoxLayout(g3)
+        self.include_title_cb = QCheckBox("С титульным листом")
+        self.include_title_cb.setChecked(bool(s.journal_print_include_title))
+        self.include_acts_cb = QCheckBox(
+            "С нормативной базой (лист «Нормативные акты»)"
+        )
+        self.include_acts_cb.setChecked(bool(s.journal_print_include_acts))
+        v3.addWidget(self.include_title_cb)
+        v3.addWidget(self.include_acts_cb)
         self.print_all_radio = QRadioButton("Весь журнал (с первой страницы)")
         self.print_date_radio = QRadioButton("С даты:")
         date_row = QHBoxLayout()
@@ -384,9 +392,10 @@ class SettingsDialog(QDialog):
 
         hint = QLabel(
             "Журнал формируется в одном файле на год и перезаписывается без создания копий. "
-            "Начало печати журнала задаётся выше (с даты или с листа); при необходимости диапазон "
-            "можно изменить в окне печати. Предварительный просмотр показывает все страницы журнала "
-            "в том виде, как они будут выведены на печать."
+            "В составе печати можно включить титульный лист и лист «Нормативные акты»; если оба "
+            "флажка сняты, печатается только выбранный диапазон листов таблицы журнала. "
+            "Начало печати задаётся с даты или с номера листа; диапазон можно изменить в окне печати. "
+            "Предварительный просмотр показывает страницы в том виде, как они будут выведены на печать."
         )
         hint.setObjectName("hint")
         hint.setWordWrap(True)
@@ -506,6 +515,8 @@ class SettingsDialog(QDialog):
             s.journal_print_mode = "all"
         s.journal_print_start_date = self.print_start_date.date().toString("yyyy-MM-dd")
         s.journal_print_start_page = int(self.print_start_page.value())
+        s.journal_print_include_title = self.include_title_cb.isChecked()
+        s.journal_print_include_acts = self.include_acts_cb.isChecked()
         s.autostart = self.autostart.isChecked()
         s.monitor_enabled = self.monitor_enabled.isChecked()
         s.monitor_interval_hours = int(self.monitor_interval.value())
